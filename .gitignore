@@ -2,6 +2,7 @@
 /*
 !/.gitignore
 !/README.md
+!/.vercelignore
 !/vercel.json
 !/scroll-stack/
 !/shared/

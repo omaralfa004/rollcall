@@ -1,0 +1,5 @@
+# Vercel's CLI uploads the folder itself, not the repository, so it needs the same allowlist as .gitignore.
+/*
+!/vercel.json
+!/scroll-stack
+!/shared
