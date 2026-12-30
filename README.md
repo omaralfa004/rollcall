@@ -24,3 +24,7 @@ Then open http://localhost:4818/scroll-stack/.
 - `shared/`: fonts, controls, zip and storage code used by the editor.
 
 Inspired by the client section of [area17.com](https://area17.com/), and written from scratch with none of their code, videos or fonts. Not affiliated with AREA 17. Stock clips are public domain or CC0: [sources](scroll-stack/sample-media/SOURCES.md).
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). The stock clips are public domain or CC0, and Google fonts keep their own open licence.
