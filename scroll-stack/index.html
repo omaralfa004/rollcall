@@ -1,0 +1,874 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rollcall</title>
+<meta name="description" content="Make a scrolling roll of names over full-screen video, then export it as code or a video.">
+<link rel="stylesheet" href="../shared/controls.css">
+<style>
+  /* Outlined: this block only. White: always the whole scroll. Grey: a block setting shared by the whole scroll. */
+  form { justify-content: space-between; align-items: start; gap: 12px 32px }
+  fieldset { display: flex; flex-wrap: wrap; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 4px }
+  form fieldset.over { outline-color: #fff !important; background: #262626 }
+  #whole { margin-left: auto; justify-content: flex-end }
+  /* During a drag, the side that can take the setting grows over all the free space. */
+  .to-whole #whole, .to-single #single { flex: 1 1 auto; outline: 1px dashed #8c8c8c; outline-offset: 6px }
+  legend { padding: 0 0 8px; font-weight: 500; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  #whole legend { margin-left: auto; padding-right: 0 }
+  .setting { display: grid; gap: 4px; align-content: start; color: #a6a6a6; font-size: 12px }
+  .setting input, .setting select, .setting button, .box { font-size: 14px }
+  .setting input[type=number] { width: 64px }
+  .setting select { width: 148px }
+  .setting input[type=color] { width: 40px; padding: 4px }
+  .pair { display: flex }
+  .pair > * { border-radius: 0 }
+  .pair > * + * { margin-left: -1px }
+  .pair > :first-child { border-radius: 4px 0 0 4px }
+  .pair > :last-child { border-radius: 0 4px 4px 0 }
+  .pair button { padding: 0 9px }
+  .pair svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round }
+  .grip { user-select: none; touch-action: none; display: flex; align-items: center; gap: 4px; width: fit-content; cursor: grab; border-radius: 2px }
+  .grip::before { content: ""; width: 6px; height: 10px; background: radial-gradient(circle, currentColor 1px, transparent 1.3px) 0 0 / 3px 3.4px }
+  .grip:hover { color: #fff }
+  [aria-pressed=true] { background: #fff; color: #000 }
+  .fixed :is(input, button), .box { background: #fff; color: #000; border-color: #fff; color-scheme: light }
+  .fixed .pair button { border-color: #fff; color: #595959 }
+  .fixed .pair button[aria-pressed=true] { background: #000; color: #fff; box-shadow: inset 0 0 0 4px #fff }
+  .box { display: flex; align-items: center; height: 40px; padding-right: 10px; border-radius: 4px; white-space: nowrap; font-variant-numeric: tabular-nums }
+  #distance { width: 76px }
+  #whole [data-key] :is(input, select, button) { background-color: #b3b3b3; border-color: #b3b3b3; color: #000; color-scheme: light }
+  #whole [data-key] :is(input, select, button):hover { background-color: #ccc }
+  #whole [data-key] select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='black' stroke-width='1.5'%3E%3Cpath d='M.5 1.5 6 7l5.5-5.5'/%3E%3C/svg%3E") }
+  #whole [data-key] [aria-pressed=true] { background-color: #000; color: #fff; box-shadow: inset 0 0 0 4px #b3b3b3 }
+
+  #export { margin-top: 48px; background: #fff; color: #000; font-size: 14px; font-weight: 500 }
+  dialog { width: min(480px, calc(100vw - 32px)); margin: auto; padding: 24px; border: 1px solid #5c5c5c; border-radius: 8px; background: #141414; color: #fff }
+  dialog::backdrop { background: rgb(0 0 0 / .6) }
+  dialog h2 { margin-bottom: 16px; font-size: 18px; font-weight: 500 }
+  dialog button { font-size: 14px }
+  #choices:not([hidden]) { display: grid; gap: 8px }
+  #choices button { height: auto; padding: 12px 16px; text-align: left; color: #a6a6a6 }
+  #choices b { display: block; color: #fff; font-weight: 500 }
+  #recording canvas { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000 }
+  #recording progress { width: 100%; margin: 12px 0 4px; accent-color: #fff }
+  #exportStatus:not(:empty) { margin-top: 12px }
+  #exportClose { margin-top: 16px }
+
+  .work { flex: 1; min-height: 0; display: flex }
+  #layers { flex: 0 0 232px; display: flex; flex-direction: column; border-right: 1px solid #333 }
+  #layers header { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 16px }
+  #layers h2 { font-size: 14px; font-weight: 500 }
+  #layers ul { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 0; list-style: none }
+  #reset { flex: none; margin: 8px; border-color: transparent; color: #a6a6a6; font-size: 14px; text-align: left; padding: 0 8px }
+  #reset:hover { color: #fff }
+  .icon { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; background: none; color: #a6a6a6 }
+  .icon:hover { color: #fff }
+  .icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round }
+  .layer { position: relative; display: flex; align-items: center; height: 36px; padding: 0 4px 0 8px }
+  .layer:first-child { margin-bottom: 8px; border-bottom: 1px solid #333 }
+  .layer:hover { background: #1f1f1f }
+  .layer.selected { background: #3d4663 }
+  .layer:not(:first-child) { cursor: grab }
+  .dragging, .dragging * { cursor: grabbing !important; user-select: none }
+  .ghost { position: fixed; z-index: 9; top: 0; left: 0; padding: 4px 8px; background: #fff; color: #000; font-size: 12px; pointer-events: none }
+  .layer .name { flex: 1; min-width: 0; height: 36px; padding: 0 8px; border: 0; background: none; font-size: 14px; text-align: left; line-height: 36px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: inherit }
+  .layer .name:focus-visible { outline-offset: -2px }
+  .layer .empty { color: #a6a6a6; font-style: italic }
+  .layer.off .name { color: #8c8c8c }
+  .layer input { flex: 1; min-width: 0; height: 28px; padding: 0 7px; font-size: 14px }
+  /* As in Figma, a row's buttons stay out of the way until needed; a hidden layer keeps its crossed eye. */
+  .layer .icon { opacity: 0 }
+  .layer:is(:hover, :focus-within) .icon, .layer.off .eye { opacity: 1 }
+  .layer.before::after, .layer.after::after { content: ""; position: absolute; left: 0; right: 0; top: -1px; height: 2px; background: #fff }
+  .layer.after::after { top: auto; bottom: -1px }
+  @media (hover: none) { .layer .icon { opacity: 1 } }
+  @media (max-width: 700px) {
+    .work { flex-direction: column }
+    #layers { flex: 0 0 auto; max-height: 30%; border-right: 0; border-bottom: 1px solid #333 }
+  }
+  main { container-type: size }
+  #stage { --view-height: 100cqh }
+
+  /* Editing affordances: only this page adds them. */
+  .ss-block:is(:hover, :focus-within, .hot) { z-index: 1; outline: 1px solid #fff; outline-offset: -1px }
+  .ss-label { cursor: text; outline: 0 !important }
+  .ss-label:empty { display: inline-block; width: .5em; height: 1em }
+  .ss-stack .ss-block:is(:hover, :focus-within, .hot) { --state: 1 }
+  .ss-block[data-hidden] :is(.ss-label, .ss-fill) { visibility: visible !important; opacity: 0 !important }
+  .ss-block[data-hidden]:is(:hover, :focus-within, .hot) :is(.ss-label, .ss-fill) { opacity: .4 !important }
+  .tools { position: absolute; left: 100%; top: 0; display: none; grid: auto-flow 28px / repeat(2, 28px); gap: 4px; padding-left: 5px; line-height: 1 }
+  .ss-block:is(:hover, :focus-within, .hot) .tools { display: grid }
+  .tools.below { left: auto; right: 0; top: 100%; padding: 5px 0 0; grid: 28px / auto-flow 28px }
+  .ss-persistent .tools.below { right: auto; left: 0 }
+  [data-view=bold] .add { grid-area: 2 / 1 }
+  .add { display: grid; width: fit-content; padding: 5px calc(1em / 5.6) 0; line-height: 1 }
+  :is(.tools, .add) button { width: 28px; height: 28px; padding: 4px; border: 0; border-radius: 0; background: #484848; color: #fff }
+  :is(.tools, .add) button:hover { background: #6b6b6b }
+  :is(.tools, .add) svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round }
+  .tools .move { cursor: ns-resize; touch-action: none }
+  .moving .ss-text { background: repeating-linear-gradient(transparent 0 calc(1lh - 1px), rgb(255 255 255 / .45) calc(1lh - 1px) 1lh) }
+  /* Floats, so a message never shifts the page. */
+  #status { position: fixed; z-index: 8; left: 50%; bottom: 16px; translate: -50% 0; width: max-content; max-width: calc(100vw - 32px); padding: 10px 14px; border-radius: 4px; background: #000; color: #fff }
+  #status:empty { padding: 0 }
+  #status button { height: auto; padding: 0; border: 0; font-size: 14px; text-decoration: underline }
+</style>
+
+<form id="controls">
+  <fieldset id="single">
+    <legend id="selectedName"></legend>
+    <button type="button" id="sync" style="align-self: end">Load my fonts</button>
+    <div class="setting" data-key="font">
+      <span class="grip" role="button" tabindex="0">Font</span>
+      <select id="family" aria-label="Font"><option>Inter</option></select>
+    </div>
+    <div class="setting" data-key="face">
+      <span class="grip" role="button" tabindex="0">Weight</span>
+      <select id="face" aria-label="Weight"><option>Medium</option></select>
+    </div>
+    <div class="setting" data-key="size">
+      <span class="grip" role="button" tabindex="0">Size (pt)</span>
+      <input id="size" type="number" min="6" max="800" aria-label="Size in points">
+    </div>
+    <div class="setting" data-key="tracking">
+      <span class="grip" role="button" tabindex="0">Tracking %</span>
+      <input id="tracking" type="number" min="-20" max="200" step="0.5" aria-label="Tracking in percent of the size">
+    </div>
+    <div class="setting" data-key="color">
+      <span class="grip" role="button" tabindex="0">Text</span>
+      <input id="color" type="color" aria-label="Text colour">
+    </div>
+    <div class="setting" data-key="opacity">
+      <span class="grip" role="button" tabindex="0">Text %</span>
+      <input id="opacity" type="number" min="0" max="100" aria-label="Text opacity in percent">
+    </div>
+    <div class="setting" data-key="fill">
+      <span class="grip" role="button" tabindex="0">Fill</span>
+      <div class="pair"><button type="button" id="noFill">None</button><input id="fill" type="color" aria-label="Fill colour"></div>
+    </div>
+    <div class="setting" data-key="fillOpacity">
+      <span class="grip" role="button" tabindex="0">Fill %</span>
+      <input id="fillOpacity" type="number" min="0" max="100" aria-label="Fill opacity in percent">
+    </div>
+  </fieldset>
+  <fieldset id="whole">
+    <legend>Whole scroll</legend>
+    <div class="setting fixed" id="firstFixed">View
+      <div class="pair" id="view"><button type="button" value="stack">Stack</button><button type="button" value="bold">Bold</button></div>
+    </div>
+    <div class="setting fixed">Align
+      <div class="pair" id="align">
+        <button type="button" value="left" aria-label="Left" title="Left"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4h12M3 9h7M3 14h10"/></svg></button>
+        <button type="button" value="center" aria-label="Centre"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4h12M5.5 9h7M4 14h10"/></svg></button>
+        <button type="button" value="right" aria-label="Right" title="Right"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4h12M8 9h7M5 14h10"/></svg></button>
+      </div>
+    </div>
+    <label class="setting fixed">Scroll distance (px)
+      <span class="box"><input id="distance" type="number" min="100" max="100000" step="10"><span id="each"></span></span>
+    </label>
+    <label class="setting fixed">Line height <input id="lineHeight" type="number" min="0.7" max="3" step="0.05"></label>
+    <label class="setting fixed">On line <input id="line" type="number" min="1"></label>
+  </fieldset>
+  <button type="button" id="export">Export</button>
+  <p id="status" role="status"></p>
+</form>
+<div class="work">
+  <nav id="layers" aria-label="Layers">
+    <header><h2>Layers</h2></header>
+    <ul></ul>
+    <button type="button" id="reset">Start over</button>
+  </nav>
+  <main tabindex="0" aria-label="Preview, scrolls"><div id="stage"></div></main>
+</div>
+<dialog id="exporter" aria-labelledby="exportTitle">
+  <h2 id="exportTitle">Export</h2>
+  <div id="choices">
+    <button type="button" id="exportCode"><b>Code</b> A web page with the text, effect and videos (.zip)</button>
+    <button type="button" id="exportVideo"><b>Video</b> <span></span></button>
+  </div>
+  <div id="recording" hidden>
+    <canvas></canvas>
+    <progress max="1" value="0" aria-label="Recording"></progress>
+    <p>Recording in real time. Keep this tab in front until it finishes.</p>
+  </div>
+  <p id="exportStatus" role="status"></p>
+  <button type="button" id="exportClose">Cancel</button>
+</dialog>
+<input type="file" id="file" accept="video/*" hidden>
+
+<script type="module">
+import { scrollStack } from './effect.js';
+import { deviceFonts } from '../shared/device-fonts.js';
+import { putFile, getFile, fileKeys, deleteFile } from '../shared/saved-files.js';
+import { exportCode, recordVideo, videoLength } from './export.js';
+
+const $ = id => document.getElementById(id);
+$('controls').addEventListener('submit', e => e.preventDefault());
+
+// A block's own settings. Those from font to google follow from family and face.
+const STYLE = {
+  family: 'Inter', face: 'Medium', font: 'Inter Medium', weight: 500, stretch: 'normal', google: 'Inter:500',
+  size: 41, tracking: -0.015, color: '#ffffff', opacity: 1, fill: 'none', fillOpacity: 1,
+};
+const FACE = ['family', 'face', 'font', 'weight', 'stretch', 'local', 'google'];
+// Segments keep separate type settings for each view, since one is read as a list and the other as a headline.
+const PER_VIEW = [...FACE, 'size', 'tracking', 'opacity'];
+const BOLD = { face: 'Bold', weight: 700, size: 120, opacity: 0.7 };
+const take = (item, keys) => Object.fromEntries(keys.map(key => [key, item[key]]));
+
+// ---------- Saved work ----------
+// Settings live in localStorage. Chosen videos are too big for that, so a segment's clip is their key in saved-files.
+// shortcut: one project per browser, and the last tab to change something wins; add named projects when people need several.
+const SAVE_KEY = 'scroll-stack';
+let saveTimer = 0;
+function saveSoon() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNow, 300);
+}
+function saveNow() {
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  // A blob: address dies with the page, so only the clip's key is kept.
+  const pack = item => ({ ...item, video: item.video?.startsWith('blob:') ? undefined : item.video });
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ persistent, segments: segments.map(pack), scroll, whole: [...whole] }));
+  } catch (error) {
+    console.warn(error);
+    report('This browser would not save your work, so it will be gone after a reload.');
+  }
+}
+addEventListener('pagehide', () => { if (saveTimer) saveNow(); });
+
+let saved;
+try {
+  saved = JSON.parse(localStorage.getItem(SAVE_KEY));
+  if (!saved?.persistent || !Array.isArray(saved.segments)) saved = null;
+  for (const segment of saved?.segments ?? []) {
+    const file = segment.clip && await getFile(segment.clip);
+    if (file) segment.video = URL.createObjectURL(file);
+  }
+  const used = new Set(saved?.segments.map(segment => segment.clip));
+  for (const key of await fileKeys()) if (!used.has(key)) await deleteFile(key); // from replaced or deleted blocks
+} catch (error) { console.warn(error); }
+
+const persistent = { text: 'We partner with', ...STYLE, ...saved?.persistent };
+const segments = saved?.segments.map(segment => ({ ...STYLE, ...segment })) ?? [
+  ['Northwind', 'desert'], ['Harbour Museum', 'baking'], ['Lumen', 'blue-flowers'],
+  ['Atelier Rowe', 'poppy-pods'], ['The Museum of Small Things', 'petunia'],
+].map(([text, clip]) => ({ text, video: `sample-media/${clip}.mp4`, ...STYLE }));
+const scroll = { view: 'stack', align: 'left', distance: 1150, lineHeight: 1.1, line: 5, ...saved?.scroll };
+const whole = new Set(saved?.whole); // block settings that currently apply to the whole scroll
+let selected = segments[0] ?? persistent;
+
+const effect = scrollStack($('stage'), {
+  persistent, segments, ...scroll,
+  onActive(index) { if (selected !== persistent && segments[index]) select(segments[index]); },
+});
+const items = () => [persistent, ...segments];
+
+function report(message = '', action) {
+  $('status').replaceChildren(message);
+  if (!action) return;
+  const button = Object.assign(document.createElement('button'), { type: 'button', textContent: action.label });
+  button.addEventListener('click', action.run);
+  $('status').append(' ', button);
+}
+
+function apply(changes) {
+  Object.assign(scroll, changes);
+  effect.update(changes);
+  dress();
+  checkFit();
+}
+const TOO_WIDE = 'Some text runs past the edge of the view. Try a smaller size or another line.';
+function checkFit() {
+  limitLine();
+  const view = document.querySelector('main').getBoundingClientRect();
+  const over = effect.blocks.some((block, i) => {
+    const box = block.getBoundingClientRect();
+    return box.right > view.right + 1 || box.left < view.left - 1
+      || (scroll.view === 'bold' && i === effect.active + 1 && box.bottom > view.bottom + 1);
+  });
+  if (over) report(TOO_WIDE);
+  else if ($('status').textContent === TOO_WIDE) report();
+}
+function limitLine() {
+  $('line').max = effect.maxLine;
+  if (+$('line').value > effect.maxLine) setLine(effect.maxLine);
+}
+function setLine(line) {
+  $('line').value = Math.min(effect.maxLine, Math.max(1, line));
+  scroll.line = +$('line').value;
+  effect.update({ line: scroll.line });
+  saveSoon();
+}
+
+// ---------- Which blocks a setting changes ----------
+function targets(key) {
+  if (!whole.has(key)) return [selected];
+  // Bold view is about the contrast in size, so there the two kinds of text never share one.
+  if (key === 'size' && scroll.view === 'bold') return selected === persistent ? [persistent] : segments;
+  return items();
+}
+
+// Gives every block in reach of a setting the value `from` has.
+async function spread(key, from) {
+  await Promise.all(targets(key).filter(item => item !== from).map(async item => {
+    if (key === 'font' || key === 'face') {
+      const pair = key === 'font' ? [from.family, item.face] : [item.family, from.face];
+      // Before the device's fonts are loaded there is only one family, so the values can be copied.
+      Object.assign(item, await fonts.pick(...pair) ?? (from.family === item.family ? take(from, FACE) : {}));
+    } else item[key] = from[key];
+  }));
+}
+
+async function change(key, values) {
+  const from = selected;
+  Object.assign(from, values);
+  apply();
+  if (whole.has(key)) { await spread(key, from); apply(); }
+}
+
+async function move(key, side) {
+  if (whole.has(key) === (side === 'whole')) return;
+  const name = { face: 'Weight', size: 'Size', tracking: 'Tracking', color: 'Text colour', opacity: 'Text opacity', fill: 'Fill colour', fillOpacity: 'Fill opacity' }[key] ?? 'Font';
+  if (side === 'single') {
+    whole.delete(key);
+    arrange();
+    saveSoon();
+    report();
+    return;
+  }
+  const from = selected, keys = key === 'font' || key === 'face' ? FACE : [key];
+  const before = items().map(item => [item, take(item, keys)]);
+  whole.add(key);
+  arrange();
+  await spread(key, from);
+  apply();
+  report(`${name} now applies to every block.`, { label: 'Undo', run() {
+    whole.delete(key);
+    for (const [item, values] of before) Object.assign(item, values);
+    arrange();
+    apply();
+    showStyle();
+    report();
+  } });
+}
+
+// ---------- Settings bar ----------
+const settings = [...document.querySelectorAll('[data-key]')];
+function arrange() {
+  for (const el of settings) {
+    const shared = whole.has(el.dataset.key), grip = el.querySelector('.grip');
+    if (shared) $('whole').insertBefore(el, $('firstFixed')); else $('single').append(el);
+    grip.title = shared ? 'Drag left, or press Enter, to set this for one block' : 'Drag right, or press Enter, to apply this to the whole scroll';
+  }
+}
+
+// Drags with any pointer. A press that never travels stays a click, and Escape cancels.
+// find runs at the drop while the drag's own styles still apply, and drop receives its answer.
+function drag(start, label, over, drop, find) {
+  if (start.button) return;
+  let ghost;
+  const stop = new AbortController(), { signal } = stop;
+  const end = () => { stop.abort(); ghost?.remove(); document.body.classList.remove('dragging'); over(null); };
+  addEventListener('pointermove', e => {
+    if (!ghost) {
+      if (Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) < 4) return;
+      ghost = Object.assign(document.createElement('div'), { className: 'ghost', textContent: label });
+      document.body.append(ghost);
+      document.body.classList.add('dragging');
+    }
+    ghost.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 12}px)`;
+    over(e);
+  }, { signal });
+  addEventListener('pointerup', e => { const moved = ghost, found = find?.(e); end(); if (moved) drop(e, found); }, { signal });
+  addEventListener('pointercancel', end, { signal });
+  addEventListener('keydown', e => { if (e.key === 'Escape') end(); }, { signal });
+}
+
+// The side a dragged setting would move to, or null. Generous: anywhere near the bar counts, up to the controls
+// of the side it came from. On narrow screens the sides are stacked, so height decides instead.
+const otherSide = el => $('whole').contains(el) ? $('single') : $('whole');
+function sideAt(e, el) {
+  if (!e) return null;
+  const side = otherSide(el), box = side.getBoundingClientRect(), bar = $('controls').getBoundingClientRect(), slack = 16;
+  const stacked = $('single').getBoundingClientRect().bottom <= $('whole').getBoundingClientRect().top;
+  const [at, start, end] = stacked ? [e.clientY, box.top, box.bottom] : [e.clientX, box.left, box.right];
+  const inside = side === $('whole') ? at > start - slack : at < end + slack;
+  return inside && e.clientY < bar.bottom + 3 * slack ? side : null;
+}
+for (const el of settings) {
+  const { key } = el.dataset, grip = el.querySelector('.grip');
+  grip.addEventListener('pointerdown', start => drag(start, grip.textContent,
+    e => {
+      for (const side of [$('single'), $('whole')]) {
+        $('controls').classList.toggle(`to-${side.id}`, !!e && side === otherSide(el));
+        side.classList.toggle('over', side === sideAt(e, el));
+      }
+    },
+    (e, side) => {
+      if (!side) return;
+      move(key, side.id);
+      el.querySelector('input, select').focus(); // ready to edit where it landed
+    }, e => sideAt(e, el)));
+  grip.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    move(key, whole.has(key) ? 'single' : 'whole');
+    grip.focus();
+  });
+}
+
+const press = (group, value) => group.querySelectorAll('button').forEach(b => b.ariaPressed = b.value === value);
+
+function showStyle() {
+  $('selectedName').textContent = nameOf(selected);
+  fonts.show(selected.family, selected.face);
+  $('size').value = selected.size;
+  $('tracking').value = +(selected.tracking * 100).toFixed(1);
+  $('color').value = selected.color;
+  $('opacity').value = Math.round(selected.opacity * 100);
+  $('noFill').ariaPressed = selected.fill === 'none';
+  if (selected.fill !== 'none') $('fill').value = selected.fill;
+  $('fillOpacity').value = Math.round(selected.fillOpacity * 100);
+}
+function showScroll() {
+  press($('view'), scroll.view);
+  press($('align'), scroll.align);
+  const center = $('align').querySelector('[value=center]');
+  center.disabled = scroll.view !== 'bold';
+  center.title = center.disabled ? 'Centre (bold view only)' : 'Centre';
+  for (const id of ['distance', 'lineHeight', 'line']) $(id).value = scroll[id];
+}
+const showEach = () => { $('each').textContent = segments.length ? `/ ${+(scroll.distance / segments.length).toFixed(1)}` : '/ 0'; };
+
+const onNumber = (id, run) => $(id).addEventListener('input', () => { if ($(id).value && $(id).validity.valid) run(+$(id).value); });
+onNumber('size', size => change('size', { size }));
+onNumber('tracking', n => change('tracking', { tracking: n / 100 }));
+onNumber('opacity', n => change('opacity', { opacity: n / 100 }));
+onNumber('fillOpacity', async n => {
+  if (selected.fill === 'none') await change('fill', { fill: $('fill').value }); // asking for an opacity asks for a fill
+  await change('fillOpacity', { fillOpacity: n / 100 });
+  $('noFill').ariaPressed = selected.fill === 'none';
+});
+$('color').addEventListener('input', () => change('color', { color: $('color').value }));
+$('fill').addEventListener('input', () => { change('fill', { fill: $('fill').value }); showStyle(); });
+$('noFill').addEventListener('click', () => {
+  change('fill', { fill: selected.fill === 'none' ? $('fill').value : 'none' });
+  showStyle();
+});
+onNumber('lineHeight', lineHeight => apply({ lineHeight }));
+onNumber('line', line => apply({ line }));
+onNumber('distance', distance => {
+  const index = effect.active;
+  apply({ distance });
+  effect.goTo(index); // stay on the same segment
+});
+$('align').addEventListener('click', e => {
+  const button = e.target.closest('button');
+  if (!button) return;
+  apply({ align: button.value });
+  showScroll();
+});
+$('view').addEventListener('click', e => { if (e.target.value && e.target.value !== scroll.view) setView(e.target.value); });
+
+async function setView(view) {
+  const old = scroll.view;
+  scroll.view = view;
+  await Promise.all(segments.map(async item => {
+    item.kept = { ...item.kept, [old]: take(item, PER_VIEW) };
+    if (item.kept[view]) { Object.assign(item, item.kept[view]); return; }
+    Object.assign(item, view === 'bold' ? BOLD : take(STYLE, PER_VIEW));
+    Object.assign(item, await fonts.pick(item.family, item.face));
+  }));
+  if (selected === persistent) for (const key of whole) await spread(key, segments[0] ?? persistent);
+  else for (const key of whole) await spread(key, selected);
+  apply({ view, align: view === 'stack' && scroll.align === 'center' ? 'left' : scroll.align });
+  showScroll();
+  showStyle();
+}
+
+const fonts = deviceFonts({
+  sync: $('sync'), family: $('family'), face: $('face'),
+  async onPick(font, changed) {
+    report();
+    if (changed !== 'load') { await change(changed === 'family' ? 'font' : 'face', font); return; }
+    loadFonts();
+  },
+  onProblem: report,
+});
+// Loads every font in use, including those kept for the other view.
+async function loadFonts() {
+  for (const item of items()) {
+    for (const style of [item, ...Object.values(item.kept ?? {})]) Object.assign(style, await fonts.pick(style.family, style.face));
+  }
+  apply();
+  showStyle();
+}
+new ResizeObserver(checkFit).observe(document.querySelector('main'));
+
+// ---------- Editing on the stage ----------
+const ICONS = {
+  eye: '<path d="M1.5 10S4.5 4 10 4s8.5 6 8.5 6-3 6-8.5 6-8.5-6-8.5-6Z"/><circle cx="10" cy="10" r="2.6"/>',
+  eyeOff: '<path d="M1.5 10S4.5 4 10 4s8.5 6 8.5 6-3 6-8.5 6-8.5-6-8.5-6Z"/><path d="m3 17 14-14"/>',
+  bin: '<path d="M3 5.5h14M8 5.5V3h4v2.5M5 5.5V17h10V5.5"/>',
+  video: '<rect x="2" y="5" width="11" height="10" rx="1"/><path d="m13 9 5-3v8l-5-3"/>',
+  plus: '<path d="M10 3.5v13M3.5 10h13"/>',
+  move: '<path d="M10 2.5v15M6.5 6 10 2.5 13.5 6M6.5 14l3.5 3.5 3.5-3.5"/>',
+};
+const itemOf = block => block === effect.blocks[0] ? persistent : segments[effect.blocks.indexOf(block) - 1];
+const nameOf = item => item.text.trim() || 'empty block';
+
+function selectText(block) {
+  const label = block.querySelector('.ss-label');
+  label.focus();
+  getSelection().selectAllChildren(label);
+}
+
+function tool(name, icon, onClick) {
+  const button = Object.assign(document.createElement('button'), { type: 'button', className: name, onclick: onClick });
+  button.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${ICONS[icon]}</svg>`;
+  return button;
+}
+
+function select(item) {
+  if (selected === item) return;
+  selected = item;
+  markLayers();
+  showStyle();
+}
+
+function addBlock() {
+  const model = segments.at(-1); // so settings shared by the whole scroll stay shared
+  const block = { ...STYLE, ...(scroll.view === 'bold' ? BOLD : {}), ...model, text: 'New block', hidden: false, video: undefined, clip: undefined };
+  segments.push(block);
+  apply();
+  select(block);
+  selectText(effect.blocks.at(-1));
+}
+
+function toggleHidden(item) {
+  item.hidden = !item.hidden;
+  apply();
+}
+
+function reorder(item, to) {
+  segments.splice(segments.indexOf(item), 1);
+  segments.splice(to, 0, item);
+  selected = item;
+  apply();
+  effect.goTo(to);
+  showStyle();
+}
+
+// Gives every block its editable text and buttons, and keeps every name current.
+function dress() {
+  saveSoon();
+  renderLayers();
+  showEach();
+  $('selectedName').textContent = nameOf(selected);
+  for (const block of effect.blocks) {
+    const item = itemOf(block);
+    if (!block.querySelector('.tools')) equip(block, item);
+    const set = (name, label) => {
+      const button = block.querySelector(`.tools .${name}`);
+      if (button) button.title = button.ariaLabel = label;
+      return button;
+    };
+    set('hide', `${item.hidden ? 'Show' : 'Hide'} ${nameOf(item)}`)
+      .querySelector('svg').innerHTML = ICONS[item.hidden ? 'eyeOff' : 'eye'];
+    set('delete', `Delete ${nameOf(item)}`);
+    set('video', `Choose video for ${nameOf(item)}`);
+    set('move', 'Move up or down a line: drag, or use the arrow keys');
+  }
+}
+
+function equip(block, item) {
+  const label = block.querySelector('.ss-label');
+  label.contentEditable = 'plaintext-only';
+  label.spellcheck = false;
+  label.role = 'textbox';
+  label.ariaLabel = item === persistent ? 'Persistent text' : 'Segment text';
+  label.addEventListener('input', () => {
+    item.text = label.textContent;
+    dress();
+    checkFit();
+  });
+  label.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); label.blur(); }
+  });
+
+  const tools = document.createElement('div');
+  tools.className = 'tools';
+  tools.append(tool('hide', 'eye', () => toggleHidden(item)));
+  if (item === persistent) {
+    const move = tool('move', 'move');
+    move.addEventListener('pointerdown', startMove);
+    move.addEventListener('keydown', e => {
+      const by = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+      if (by) { e.preventDefault(); setLine(+$('line').value + by); }
+    });
+    tools.append(move);
+    tools.classList.add('below'); // the segments are on its right
+  } else {
+    tools.append(tool('video', 'video', () => chooseVideo(item)), tool('delete', 'bin', () => remove(item)));
+    label.addEventListener('focus', () => effect.goTo(segments.indexOf(item)));
+    const fit = () => {
+      const room = $('stage').getBoundingClientRect().right - block.getBoundingClientRect().right;
+      tools.classList.toggle('below', room < 70);
+    };
+    block.addEventListener('pointerenter', fit);
+    block.addEventListener('focusin', fit);
+  }
+  block.append(tools);
+  block.addEventListener('pointerdown', () => select(item));
+  block.addEventListener('focusin', () => select(item));
+}
+
+function startMove(e) {
+  const button = e.currentTarget, from = e.clientY, start = +$('line').value;
+  const step = parseFloat(getComputedStyle(button.closest('.ss-text')).lineHeight);
+  const move = e => setLine(start + Math.round((e.clientY - from) / step));
+  button.setPointerCapture(e.pointerId);
+  document.body.classList.add('moving');
+  button.addEventListener('pointermove', move);
+  button.addEventListener('lostpointercapture', () => {
+    button.removeEventListener('pointermove', move);
+    document.body.classList.remove('moving');
+  }, { once: true });
+}
+
+function remove(item) {
+  const index = segments.indexOf(item);
+  segments.splice(index, 1);
+  if (selected === item) selected = segments[Math.min(index, segments.length - 1)] ?? persistent;
+  apply();
+  if (selected !== persistent) effect.goTo(segments.indexOf(selected));
+  showStyle();
+  report(`Deleted ${nameOf(item)}.`, { label: 'Undo', run() {
+    reinsert(item, index);
+    report();
+  } });
+}
+
+function reinsert(item, index) {
+  segments.splice(index, 0, item);
+  selected = item;
+  apply();
+  effect.goTo(index);
+  showStyle();
+}
+
+let choosing;
+function chooseVideo(item) {
+  choosing = item;
+  $('file').value = '';
+  $('file').click();
+}
+$('file').addEventListener('change', () => {
+  const [file] = $('file').files;
+  if (!file) return;
+  if (choosing.video?.startsWith('blob:')) URL.revokeObjectURL(choosing.video);
+  const item = choosing;
+  item.video = URL.createObjectURL(file);
+  item.clip = crypto.randomUUID();
+  putFile(item.clip, file).catch(error => {
+    console.warn(error);
+    report('This video is too big for the browser to keep, so it will be gone after a reload.');
+  });
+  report();
+  apply();
+  effect.goTo(segments.indexOf(choosing));
+});
+$('stage').addEventListener('error', e => {
+  if (e.target.tagName === 'VIDEO') report('This browser cannot play that video. Try an MP4 (H.264) or WebM file.');
+}, true);
+
+// The add button rides at the end of the stack, so it moves with the blocks as they scroll.
+const add = tool('', 'plus', addBlock);
+add.title = add.ariaLabel = 'Add block';
+const addRow = document.createElement('li');
+addRow.className = 'add';
+addRow.append(add);
+document.querySelector('.ss-stack').append(addRow);
+
+// ---------- Layer bar ----------
+const list = document.querySelector('#layers ul');
+const rowOf = item => list.children[items().indexOf(item)];
+const itemOfRow = row => items()[[...list.children].indexOf(row)];
+let renaming = false;
+
+function icon(name, picture, label, onClick) {
+  const button = tool(`icon ${name}`, picture, onClick);
+  button.title = button.ariaLabel = label;
+  return button;
+}
+
+function renderLayers() {
+  if (renaming) return;
+  const focused = document.activeElement?.closest?.('.layer');
+  const focusItem = focused && focused.item, focusClass = focused && document.activeElement.classList[1];
+  list.replaceChildren(...items().map(item => {
+    const row = document.createElement('li');
+    row.className = 'layer';
+    row.item = item;
+    row.classList.toggle('off', !!item.hidden);
+    const name = Object.assign(document.createElement('button'), { type: 'button', className: 'name', textContent: nameOf(item) });
+    name.classList.toggle('empty', !item.text.trim());
+    name.title = item === persistent ? 'Stays for the whole scroll. Double-click to rename.' : 'Drag, or Alt + arrow keys, to reorder. Double-click to rename.';
+    row.append(name, icon('eye', item.hidden ? 'eyeOff' : 'eye', `${item.hidden ? 'Show' : 'Hide'} ${nameOf(item)}`, () => toggleHidden(item)));
+    if (item !== persistent) row.append(icon('bin', 'bin', `Delete ${nameOf(item)}`, () => remove(item)));
+    return row;
+  }));
+  markLayers();
+  if (focusItem) (rowOf(focusItem)?.querySelector(focusClass ? `.${focusClass}` : '.name') ?? list.querySelector('.name')).focus();
+}
+
+function markLayers() {
+  for (const row of list.children) {
+    row.classList.toggle('selected', row.item === selected);
+    row.querySelector('.name')?.setAttribute('aria-current', row.item === selected);
+  }
+}
+
+function pickLayer(item) {
+  select(item);
+  if (item !== persistent) effect.goTo(segments.indexOf(item));
+}
+list.addEventListener('click', e => { if (e.target.closest('.name')) pickLayer(itemOfRow(e.target.closest('.layer'))); });
+list.addEventListener('dblclick', e => { if (e.target.closest('.name')) rename(itemOfRow(e.target.closest('.layer'))); });
+list.addEventListener('keydown', e => {
+  const row = e.target.closest('.layer');
+  if (!row || !e.target.classList.contains('name')) return;
+  const { item } = row, index = segments.indexOf(item);
+  const by = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+  if (by && e.altKey) {
+    e.preventDefault();
+    if (index >= 0 && segments[index + by]) reorder(item, index + by);
+  } else if (by) {
+    e.preventDefault();
+    (by < 0 ? row.previousElementSibling : row.nextElementSibling)?.querySelector('.name').focus();
+  } else if (e.key === 'F2') rename(item);
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && index >= 0) { e.preventDefault(); remove(item); }
+});
+
+function rename(item) {
+  renaming = true;
+  const name = rowOf(item).querySelector('.name'), before = item.text;
+  const input = Object.assign(document.createElement('input'), { value: item.text, ariaLabel: 'Block text' });
+  name.replaceWith(input);
+  input.focus();
+  input.select();
+  input.addEventListener('input', () => { item.text = input.value; apply(); });
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { item.text = before; apply(); }
+    if (e.key === 'Enter' || e.key === 'Escape') input.blur();
+  });
+  input.addEventListener('blur', () => { renaming = false; renderLayers(); }, { once: true });
+}
+
+// Hovering a row outlines its block on the stage.
+const heat = item => effect.blocks.forEach((block, i) => block.classList.toggle('hot', items()[i] === item));
+list.addEventListener('pointerover', e => heat(e.target.closest('.layer')?.item));
+list.addEventListener('pointerleave', () => heat());
+
+// Where a dropped layer would land: a position among the segments, or -1 outside the list.
+function dropIndex(e) {
+  const box = list.getBoundingClientRect();
+  if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) return -1;
+  return segments.filter(item => { const row = rowOf(item).getBoundingClientRect(); return e.clientY > row.top + row.height / 2; }).length;
+}
+list.addEventListener('pointerdown', start => {
+  const item = start.target.closest('.name') && itemOfRow(start.target.closest('.layer'));
+  if (!item || item === persistent) return;
+  drag(start, nameOf(item), e => {
+    list.querySelectorAll('.before, .after').forEach(row => row.classList.remove('before', 'after'));
+    const index = e ? dropIndex(e) : -1;
+    if (index >= 0) rowOf(segments[Math.min(index, segments.length - 1)]).classList.add(index < segments.length ? 'before' : 'after');
+  }, e => {
+    const from = segments.indexOf(item), to = dropIndex(e);
+    if (to >= 0) reorder(item, to > from ? to - 1 : to); // removing it first shifts everything after it
+  });
+});
+document.querySelector('#layers header').append(icon('plus', 'plus', 'Add block', addBlock));
+
+// ---------- Export ----------
+const exporter = $('exporter');
+let recording; // stops the video being recorded
+
+function exportState(message = '', busy = false) {
+  $('exportStatus').textContent = message;
+  $('choices').hidden = busy;
+  $('exportClose').textContent = busy ? 'Cancel' : 'Close';
+}
+function save(blob, name) {
+  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000); // long enough for the download to start
+}
+const project = () => ({ persistent, segments, scroll });
+
+$('export').addEventListener('click', () => {
+  const seconds = Math.round(videoLength(scroll.distance));
+  $('exportVideo').querySelector('span').textContent = `One scroll through at a steady speed, 1920 × 1080, about ${seconds} seconds`;
+  exportState();
+  exporter.showModal();
+});
+$('exportClose').addEventListener('click', () => exporter.close());
+exporter.addEventListener('close', () => recording?.abort());
+
+$('exportCode').addEventListener('click', async () => {
+  exportState('Packing the files…', true);
+  try {
+    save(await exportCode(project()), 'rollcall.zip');
+    exportState('Saved rollcall.zip to your downloads.');
+  } catch (error) {
+    console.error(error);
+    exportState('The files could not be packed. Check that every video still plays, then try again.');
+  }
+});
+
+$('exportVideo').addEventListener('click', async () => {
+  const stop = recording = new AbortController();
+  const hidden = () => { if (document.hidden) stop.abort('hidden'); };
+  document.addEventListener('visibilitychange', hidden);
+  exportState('', true);
+  $('recording').hidden = false;
+  try {
+    const blob = await recordVideo(project(), {
+      canvas: $('recording').querySelector('canvas'),
+      width: Math.max(1280, document.querySelector('main').clientWidth),
+      signal: stop.signal,
+      onProgress: part => { $('recording').querySelector('progress').value = part; },
+    });
+    const name = `rollcall.${blob.type === 'video/mp4' ? 'mp4' : 'webm'}`;
+    save(blob, name);
+    exportState(`Saved ${name} to your downloads.`);
+  } catch (error) {
+    if (!stop.signal.aborted) console.error(error);
+    exportState(stop.signal.reason === 'hidden' ? 'Recording stopped because this tab was hidden. Keep it in front and try again.'
+      : stop.signal.aborted ? '' : 'The video could not be recorded. Try Chrome or Edge.');
+  } finally {
+    document.removeEventListener('visibilitychange', hidden);
+    $('recording').hidden = true;
+    recording = null;
+  }
+});
+
+$('reset').addEventListener('click', async () => {
+  if (!confirm('Start over? This clears your text, settings and videos from this page.')) return;
+  for (const key of await fileKeys()) await deleteFile(key);
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  localStorage.removeItem(SAVE_KEY);
+  location.reload();
+});
+
+arrange();
+showScroll();
+showStyle();
+dress();
+checkFit();
+loadFonts();
+</script>
+</html>

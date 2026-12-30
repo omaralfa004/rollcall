@@ -1,0 +1,8 @@
+# The vault holds other work too, so only Rollcall's files are published.
+/*
+!/.gitignore
+!/README.md
+!/vercel.json
+!/scroll-stack/
+!/shared/
+.DS_Store
