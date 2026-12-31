@@ -1,7 +1,9 @@
 // Google Fonts offered by the font picker. All are under the SIL Open Font License, so exports may include the files.
 // Family -> its weights in hundreds. To add one, look up its weights on fonts.google.com.
 export const GOOGLE_FONTS = {
+  'Amiri': '47',
   'Anton': '4',
+  'Aref Ruqaa': '47',
   'Archivo': '123456789',
   'Archivo Black': '4',
   'Barlow': '123456789',
@@ -34,6 +36,8 @@ export const GOOGLE_FONTS = {
   'Montserrat': '123456789',
   'Newsreader': '2345678',
   'Noto Kufi Arabic': '123456789',
+  'Noto Naskh Arabic': '4567',
+  'Noto Nastaliq Urdu': '4567',
   'Noto Sans': '123456789',
   'Nunito': '23456789',
   'Open Sans': '345678',

@@ -1,16 +1,10 @@
 // Turns the editor's current state into files: a web page, or a video of one scroll through.
 import { scrollStack } from './effect.js';
 import { zip } from '../shared/zip.js';
-import { googleFiles } from '../shared/google-fonts.js';
+import { read, packFonts, record } from '../shared/export.js';
 
 const STYLES = ['font', 'weight', 'stretch', 'size', 'tracking', 'color', 'opacity', 'fill', 'fillOpacity'];
 const TYPES = { 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/ogg': 'ogv' };
-
-async function read(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url} could not be read`);
-  return response;
-}
 
 /** Only what the effect needs, without the editor's own keys. Styles that every block shares are written once. */
 function toConfig(persistent, segments, scroll, paths) {
@@ -31,10 +25,6 @@ function toConfig(persistent, segments, scroll, paths) {
   return config;
 }
 
-const quoted = text => JSON.stringify(text).replaceAll('<', '\\3c ');
-const fontFaces = blocks => [...new Map(blocks.filter(b => b.local).map(b => [b.font, b.local]))].map(([font, local]) =>
-  `  @font-face { font-family: ${quoted(font)}; src: ${local.map(name => `local(${quoted(name)})`).join(', ')}; font-weight: 1 1000; font-stretch: 50% 200% }\n`).join('');
-
 /** Resolves to a zip of a page that runs on its own, with nothing from the editor. */
 export async function exportCode({ persistent, segments, scroll }) {
   const paths = new Map(), files = [];
@@ -47,18 +37,8 @@ export async function exportCode({ persistent, segments, scroll }) {
   const config = JSON.stringify(toConfig(persistent, segments, scroll, paths), null, 2).replaceAll('<', '\\u003c');
   // A classic script, because browsers block module imports on a page opened straight from disk.
   const effect = (await (await read(new URL('./effect.js', import.meta.url))).text()).replace('export function', 'function');
-  const blocks = [persistent, ...segments], google = new Map(blocks.filter(b => b.google).map(b => [b.font, b.google]));
-  let faces = fontFaces(blocks);
-  for (const [font, id] of google) {
-    const parts = await googleFiles(id);
-    const data = await Promise.all(parts.map(async ({ url }) => (await read(url)).blob()));
-    parts.forEach(({ range }, i) => {
-      const name = `fonts/${id.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${i + 1}.woff2`;
-      files.push({ name, data: data[i] });
-      faces += `  @font-face { font-family: ${quoted(font)}; src: url("${name}") format("woff2"); font-weight: 1 1000; unicode-range: ${range} }\n`;
-    });
-  }
-  const names = [...new Set(blocks.filter(b => !b.google).map(b => b.font))];
+  const { faces, fonts, google, missing } = await packFonts([persistent, ...segments]);
+  files.push(...fonts);
   const page = `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -83,14 +63,14 @@ Open index.html to see it. It has no dependencies and no build step.
 - effect.js: the effect. It defines one function, scrollStack(element, config), documented in the file.
 - index.html: the settings to pass to it.
 - video/: the clips.
-${google.size ? '- fonts/: the font files. The @font-face rules in index.html load them.\n' : ''}
+${google.length ? '- fonts/: the font files. The @font-face rules in index.html load them.\n' : ''}
 To put it in a website, copy effect.js and the folders beside it, add an empty element, and call scrollStack with the settings from
 index.html. In a project that uses imports, write "export" before "function scrollStack" and import it. In a component,
 call destroy() on the returned object when it unmounts. No ancestor may have overflow: hidden, or the view will not stick.
 
-${google.size ? `Included fonts: ${[...google.keys()].join(', ')}. They come from Google Fonts under the SIL Open Font License
+${google.length ? `Included fonts: ${google.join(', ')}. They come from Google Fonts under the SIL Open Font License
 (https://openfontlicense.org), which allows use on any website, including commercial ones.
-` : ''}${names.length ? `Fonts not included: ${names.join(', ')}. They show only on devices that have them installed, and others fall back to
+` : ''}${missing.length ? `Fonts not included: ${missing.join(', ')}. They show only on devices that have them installed, and others fall back to
 a plain sans-serif. For a public site, get a web licence and replace local(...) in index.html with url(...) to your font file.
 ` : ''}`;
   return zip([{ name: 'index.html', data: page }, { name: 'effect.js', data: effect }, { name: 'README.md', data: notes }, ...files]);
@@ -105,8 +85,6 @@ export const videoLength = distance => distance / SPEED + 2 * HOLD;
  * width: the preview's width, so the text keeps the proportions seen there. Resolves to a video Blob.
  */
 export async function recordVideo({ persistent, segments, scroll }, { canvas, width, signal, onProgress }) {
-  const type = ['video/mp4;codecs=avc1.640028', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(t => window.MediaRecorder?.isTypeSupported(t));
-  if (!type) throw new Error('This browser cannot record video. Try Chrome or Edge.');
   Object.assign(canvas, { width: 1920, height: 1080 });
   const scale = canvas.width / width, height = canvas.height / scale;
   const context = canvas.getContext('2d', { alpha: false });
@@ -119,7 +97,6 @@ export async function recordVideo({ persistent, segments, scroll }, { canvas, wi
   document.body.append(view);
   // Copies, so the editor's own blocks are left alone.
   const effect = scrollStack(root, { ...scroll, persistent: { ...persistent }, segments: segments.map(s => ({ ...s })) });
-  let recorder;
   try {
     const videos = [...root.querySelectorAll('video')];
     await Promise.all(videos.map(video => video.readyState >= 2 || new Promise(done => {
@@ -143,32 +120,11 @@ export async function recordVideo({ persistent, segments, scroll }, { canvas, wi
       effect.blocks.forEach((block, i) => drawBlock(context, block, lines[i], view.getBoundingClientRect()));
       context.globalAlpha = 1;
     };
-    draw();
-    recorder = new MediaRecorder(canvas.captureStream(60), { mimeType: type, videoBitsPerSecond: 16e6 });
-    const chunks = [];
-    recorder.addEventListener('dataavailable', e => chunks.push(e.data));
-    const finished = new Promise((done, fail) => {
-      recorder.addEventListener('stop', done);
-      recorder.addEventListener('error', e => fail(e.error));
-    });
-    recorder.start();
-    const total = videoLength(scroll.distance), began = performance.now();
-    await new Promise((done, fail) => {
-      signal.addEventListener('abort', () => fail(signal.reason), { once: true });
-      requestAnimationFrame(function frame(now) {
-        if (signal.aborted) return;
-        const time = Math.max(0, now - began) / 1000;
-        view.scrollTop = Math.min(scroll.distance, Math.max(0, time - HOLD) * SPEED);
-        draw();
-        onProgress(Math.min(1, time / total));
-        if (time < total) requestAnimationFrame(frame); else done();
-      });
-    });
-    recorder.stop();
-    await finished;
-    return new Blob(chunks, { type: type.split(';')[0] });
+    return await record(canvas, { seconds: videoLength(scroll.distance), signal, onProgress, draw(time) {
+      view.scrollTop = Math.min(scroll.distance, Math.max(0, time - HOLD) * SPEED);
+      draw();
+    } });
   } finally {
-    if (recorder?.state === 'recording') recorder.stop();
     effect.destroy();
     view.remove();
   }

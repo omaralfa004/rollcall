@@ -18,22 +18,9 @@
   .to-whole #whole, .to-single #single { flex: 1 1 auto; outline: 1px dashed #8c8c8c; outline-offset: 6px }
   legend { padding: 0 0 8px; font-weight: 500; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   #whole legend { margin-left: auto; padding-right: 0 }
-  .setting { display: grid; gap: 4px; align-content: start; color: #a6a6a6; font-size: 12px }
-  .setting input, .setting select, .setting button, .box { font-size: 14px }
-  .setting input[type=number] { width: 64px }
-  .setting select { width: 148px }
-  .setting input[type=color] { width: 40px; padding: 4px }
-  .pair { display: flex }
-  .pair > * { border-radius: 0 }
-  .pair > * + * { margin-left: -1px }
-  .pair > :first-child { border-radius: 4px 0 0 4px }
-  .pair > :last-child { border-radius: 0 4px 4px 0 }
-  .pair button { padding: 0 9px }
-  .pair svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round }
   .grip { user-select: none; touch-action: none; display: flex; align-items: center; gap: 4px; width: fit-content; cursor: grab; border-radius: 2px }
   .grip::before { content: ""; width: 6px; height: 10px; background: radial-gradient(circle, currentColor 1px, transparent 1.3px) 0 0 / 3px 3.4px }
   .grip:hover { color: #fff }
-  [aria-pressed=true] { background: #fff; color: #000 }
   .fixed :is(input, button), .box { background: #fff; color: #000; border-color: #fff; color-scheme: light }
   .fixed .pair button { border-color: #fff; color: #595959 }
   .fixed .pair button[aria-pressed=true] { background: #000; color: #fff; box-shadow: inset 0 0 0 4px #fff }
@@ -41,29 +28,15 @@
   #distance { width: 76px }
   #whole [data-key] :is(input, select, button) { background-color: #b3b3b3; border-color: #b3b3b3; color: #000; color-scheme: light }
   #whole [data-key] :is(input, select, button):hover { background-color: #ccc }
-  #whole [data-key] select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='black' stroke-width='1.5'%3E%3Cpath d='M.5 1.5 6 7l5.5-5.5'/%3E%3C/svg%3E") }
+  #whole [data-key] :is(select, .search-select) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='black' stroke-width='1.5'%3E%3Cpath d='M.5 1.5 6 7l5.5-5.5'/%3E%3C/svg%3E") }
   #whole [data-key] [aria-pressed=true] { background-color: #000; color: #fff; box-shadow: inset 0 0 0 4px #b3b3b3 }
 
-  #export { margin-top: 48px; background: #fff; color: #000; font-size: 14px; font-weight: 500 }
-  dialog { width: min(480px, calc(100vw - 32px)); margin: auto; padding: 24px; border: 1px solid #5c5c5c; border-radius: 8px; background: #141414; color: #fff }
-  dialog::backdrop { background: rgb(0 0 0 / .6) }
-  dialog h2 { margin-bottom: 16px; font-size: 18px; font-weight: 500 }
-  dialog button { font-size: 14px }
-  #choices:not([hidden]) { display: grid; gap: 8px }
-  #choices button { height: auto; padding: 12px 16px; text-align: left; color: #a6a6a6 }
-  #choices b { display: block; color: #fff; font-weight: 500 }
-  #recording canvas { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000 }
-  #recording progress { width: 100%; margin: 12px 0 4px; accent-color: #fff }
-  #exportStatus:not(:empty) { margin-top: 12px }
-  #exportClose { margin-top: 16px }
-
+  #export { margin-top: 48px }
   .work { flex: 1; min-height: 0; display: flex }
   #layers { flex: 0 0 232px; display: flex; flex-direction: column; border-right: 1px solid #333 }
   #layers header { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 16px }
   #layers h2 { font-size: 14px; font-weight: 500 }
   #layers ul { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 0; list-style: none }
-  #reset { flex: none; margin: 8px; border-color: transparent; color: #a6a6a6; font-size: 14px; text-align: left; padding: 0 8px }
-  #reset:hover { color: #fff }
   .icon { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; background: none; color: #a6a6a6 }
   .icon:hover { color: #fff }
   .icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round }
@@ -182,26 +155,13 @@
   </nav>
   <main tabindex="0" aria-label="Preview, scrolls"><div id="stage"></div></main>
 </div>
-<dialog id="exporter" aria-labelledby="exportTitle">
-  <h2 id="exportTitle">Export</h2>
-  <div id="choices">
-    <button type="button" id="exportCode"><b>Code</b> A web page with the text, effect and videos (.zip)</button>
-    <button type="button" id="exportVideo"><b>Video</b> <span></span></button>
-  </div>
-  <div id="recording" hidden>
-    <canvas></canvas>
-    <progress max="1" value="0" aria-label="Recording"></progress>
-    <p>Recording in real time. Keep this tab in front until it finishes.</p>
-  </div>
-  <p id="exportStatus" role="status"></p>
-  <button type="button" id="exportClose">Cancel</button>
-</dialog>
 <input type="file" id="file" accept="video/*" hidden>
 
 <script type="module">
 import { scrollStack } from './effect.js';
 import { deviceFonts } from '../shared/device-fonts.js';
 import { putFile, getFile, fileKeys, deleteFile } from '../shared/saved-files.js';
+import { exportDialog } from '../shared/export.js';
 import { exportCode, recordVideo, videoLength } from './export.js';
 
 const $ = id => document.getElementById(id);
@@ -796,66 +756,13 @@ list.addEventListener('pointerdown', start => {
 document.querySelector('#layers header').append(icon('plus', 'plus', 'Add block', addBlock));
 
 // ---------- Export ----------
-const exporter = $('exporter');
-let recording; // stops the video being recorded
-
-function exportState(message = '', busy = false) {
-  $('exportStatus').textContent = message;
-  $('choices').hidden = busy;
-  $('exportClose').textContent = busy ? 'Cancel' : 'Close';
-}
-function save(blob, name) {
-  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 60000); // long enough for the download to start
-}
 const project = () => ({ persistent, segments, scroll });
-
-$('export').addEventListener('click', () => {
-  const seconds = Math.round(videoLength(scroll.distance));
-  $('exportVideo').querySelector('span').textContent = `One scroll through at a steady speed, 1920 × 1080, about ${seconds} seconds`;
-  exportState();
-  exporter.showModal();
-});
-$('exportClose').addEventListener('click', () => exporter.close());
-exporter.addEventListener('close', () => recording?.abort());
-
-$('exportCode').addEventListener('click', async () => {
-  exportState('Packing the files…', true);
-  try {
-    save(await exportCode(project()), 'rollcall.zip');
-    exportState('Saved rollcall.zip to your downloads.');
-  } catch (error) {
-    console.error(error);
-    exportState('The files could not be packed. Check that every video still plays, then try again.');
-  }
-});
-
-$('exportVideo').addEventListener('click', async () => {
-  const stop = recording = new AbortController();
-  const hidden = () => { if (document.hidden) stop.abort('hidden'); };
-  document.addEventListener('visibilitychange', hidden);
-  exportState('', true);
-  $('recording').hidden = false;
-  try {
-    const blob = await recordVideo(project(), {
-      canvas: $('recording').querySelector('canvas'),
-      width: Math.max(1280, document.querySelector('main').clientWidth),
-      signal: stop.signal,
-      onProgress: part => { $('recording').querySelector('progress').value = part; },
-    });
-    const name = `rollcall.${blob.type === 'video/mp4' ? 'mp4' : 'webm'}`;
-    save(blob, name);
-    exportState(`Saved ${name} to your downloads.`);
-  } catch (error) {
-    if (!stop.signal.aborted) console.error(error);
-    exportState(stop.signal.reason === 'hidden' ? 'Recording stopped because this tab was hidden. Keep it in front and try again.'
-      : stop.signal.aborted ? '' : 'The video could not be recorded. Try Chrome or Edge.');
-  } finally {
-    document.removeEventListener('visibilitychange', hidden);
-    $('recording').hidden = true;
-    recording = null;
-  }
+exportDialog($('export'), {
+  name: 'rollcall',
+  codeNote: 'A web page with the text, effect and videos (.zip)',
+  videoNote: () => `One scroll through at a steady speed, 1920 × 1080, about ${Math.round(videoLength(scroll.distance))} seconds`,
+  makeCode: () => exportCode(project()),
+  makeVideo: options => recordVideo(project(), { ...options, width: Math.max(1280, document.querySelector('main').clientWidth) }),
 });
 
 $('reset').addEventListener('click', async () => {

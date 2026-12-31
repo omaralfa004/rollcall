@@ -1,6 +1,7 @@
-// Fills a Font and a Weight <select> with Google Fonts and, once allowed, the fonts installed on this device
+// Fills a searchable Font and a Weight <select> with Google Fonts and, once allowed, the fonts installed on this device
 // (Chrome and Edge on a computer).
 import { GOOGLE_FONTS, googleFiles } from './google-fonts.js';
+import { searchable } from './search-select.js';
 
 // Fonts only describe a face by its style name, so read weight and width from that.
 const WEIGHTS = [[/ultra ?light/i, 50], [/thin|hairline/i, 100], [/extra ?light/i, 200], [/light/i, 300], [/medium/i, 500],
@@ -28,6 +29,7 @@ const googleFamilies = () => Object.entries(GOOGLE_FONTS).map(([family, weights]
 export function deviceFonts({ sync: button, family, face: faceSelect, onPick, onProblem: report }) {
   const families = new Map(googleFamilies()); // family name -> its faces, lightest first
   const loading = new Map(); // font name -> its promise
+  const showFamily = searchable(family, () => button.hidden ? 'No fonts match.' : 'No fonts match. Load my fonts to search this device too.');
   const distance = (a, b) => Math.abs(rank(a) - rank(b));
 
   const option = (name, chosen) => new Option(name, name, false, name === chosen);
@@ -43,6 +45,7 @@ export function deviceFonts({ sync: button, family, face: faceSelect, onPick, on
     };
     family.replaceChildren(group('Google Fonts', names.filter(name => name in GOOGLE_FONTS)),
       ...device.length ? [group('On this device', device)] : []);
+    showFamily();
   }
 
   async function load(name, face) {
@@ -78,6 +81,7 @@ export function deviceFonts({ sync: button, family, face: faceSelect, onPick, on
 
   function show(familyName, style) {
     if ([...family.options].some(o => o.value === familyName)) family.value = familyName; else fillFamilies(familyName);
+    showFamily();
     faceSelect.replaceChildren(...(families.get(familyName)?.map(f => f.style) ?? [style]).map(name => option(name, style)));
   }
 
